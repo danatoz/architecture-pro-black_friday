@@ -1,0 +1,298 @@
+name: sharding-repl-cache
+
+networks:
+  mongo-cluster:
+    driver: bridge
+  valkey-cluster:
+    driver: bridge
+
+services:
+# APP
+  pymongo_api:
+    container_name: pymongo_api
+    build:
+      context: api_app
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    networks:
+      - mongo-cluster
+      - valkey-cluster
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    environment:
+      MONGODB_URL: "mongodb://mongos1:27017,mongos2:27017/?readPreference=primaryPreferred"
+      MONGODB_DATABASE_NAME: "somedb"
+      REDIS_URL: "redis://valkey:6379"
+    restart: unless-stopped
+
+# Config servers
+  configsvr1:
+    image: mongo:7.0
+    container_name: configsvr1
+    command: mongod --configsvr --replSet configReplSet --port 27019 --dbpath /data/configdb --bind_ip_all
+    ports:
+      - "27119:27019"
+    volumes:
+      - configsvr1_data:/data/configdb
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27019", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+ 
+  configsvr2:
+    image: mongo:7.0
+    container_name: configsvr2
+    command: mongod --configsvr --replSet configReplSet --port 27019 --dbpath /data/configdb --bind_ip_all
+    ports:
+      - "27219:27019"
+    volumes:
+      - configsvr2_data:/data/configdb
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27019", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+
+# Mongo Shard 1
+  shard1-primary:
+    image: mongo:7.0
+    container_name: shard1-primary
+    command: mongod --shardsvr --replSet shard1ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27118:27018"
+    volumes:
+      - shard1_primary_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard1-secondary1:
+    image: mongo:7.0
+    container_name: shard1-secondary1
+    command: mongod --shardsvr --replSet shard1ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27218:27018"
+    volumes:
+      - shard1_secondary1_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+ 
+  shard1-secondary2:
+    image: mongo:7.0
+    container_name: shard1-secondary2
+    command: mongod --shardsvr --replSet shard1ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27318:27018"
+    volumes:
+      - shard1_secondary2_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+# Mongo Shard 2
+  shard2-primary:
+    image: mongo:7.0
+    container_name: shard2-primary
+    command: mongod --shardsvr --replSet shard2ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27418:27018"
+    volumes:
+      - shard2_primary_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard2-secondary1:
+    image: mongo:7.0
+    container_name: shard2-secondary1
+    command: mongod --shardsvr --replSet shard2ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27518:27018"
+    volumes:
+      - shard2_secondary1_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+ 
+  shard2-secondary2:
+    image: mongo:7.0
+    container_name: shard2-secondary2
+    command: mongod --shardsvr --replSet shard2ReplSet --port 27018 --dbpath /data/db --bind_ip_all
+    ports:
+      - "27618:27018"
+    volumes:
+      - shard2_secondary2_data:/data/db
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+# Mongo routers
+
+  mongos1:
+    image: mongo:7.0
+    container_name: mongos1
+    command: >
+      mongos
+      --configdb configReplSet/configsvr1:27019,configsvr2:27019
+      --port 27017
+      --bind_ip_all
+    ports:
+      - "27017:27017"
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    depends_on:
+      config-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27017", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+ 
+  mongos2:
+    image: mongo:7.0
+    container_name: mongos2
+    command: >
+      mongos
+      --configdb configReplSet/configsvr1:27019,configsvr2:27019
+      --port 27017
+      --bind_ip_all
+    ports:
+      - "27020:27017"
+    networks:
+      - mongo-cluster
+    restart: unless-stopped
+    depends_on:
+      config-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "mongosh", "--port", "27017", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+# Valkey (single node for caching)
+  valkey:
+    image: valkey/valkey:8
+    container_name: valkey
+    command: valkey-server --port 6379 --bind 0.0.0.0 --appendonly yes
+    ports:
+      - "17379:6379"
+    volumes:
+      - valkey-data:/data
+    networks:
+      - valkey-cluster
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-p", "6379", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+# Sidecar init cluster
+  mongo-init:
+    image: mongo:7.0
+    container_name: mongo-init
+    restart: "no"
+    networks:
+      - mongo-cluster
+    volumes:
+      - ./scripts/init-cluster.sh:/scripts/init-cluster.sh:ro
+    entrypoint: ["bash", "/scripts/init-cluster.sh"]
+    depends_on:
+      mongos1:
+        condition: service_healthy
+      mongos2:
+        condition: service_healthy
+      shard1-primary:
+        condition: service_healthy
+      shard1-secondary1:
+        condition: service_healthy
+      shard1-secondary2:
+        condition: service_healthy
+      shard2-primary:
+        condition: service_healthy
+      shard2-secondary1:
+        condition: service_healthy
+      shard2-secondary2:
+        condition: service_healthy
+
+# Sidecar config init
+  config-init:
+    image: mongo:7.0
+    container_name: config-init
+    restart: "no"
+    networks:
+      - mongo-cluster
+    volumes:
+      - ./scripts/config-init.sh:/scripts/config-init.sh:ro
+    entrypoint: ["bash", "/scripts/config-init.sh"]
+    depends_on:
+      configsvr1:
+        condition: service_healthy
+      configsvr2:
+        condition: service_healthy
+
+volumes:
+  configsvr1_data:
+  configsvr2_data:
+  shard1_primary_data:
+  shard1_secondary1_data:
+  shard1_secondary2_data:
+  shard2_primary_data:
+  shard2_secondary1_data:
+  shard2_secondary2_data:
+  valkey-data:
